@@ -312,6 +312,11 @@
 .site-credit a:hover {
   text-decoration: underline;
 }
+  header.top { flex-wrap:wrap; }
+  .wordmark { direction:ltr; unicode-bidi:isolate; }
+  .titleblock > div { min-width:0; overflow-wrap:anywhere; }
+  [dir="rtl"] .brand, [dir="rtl"] .cat, [dir="rtl"] .boro { text-align:right; }
+  [dir="rtl"] .btn-call, [dir="rtl"] .num a { direction:ltr; unicode-bidi:isolate; }
 </style>
 </head>
 <body>
@@ -388,6 +393,7 @@
 
 </div>
 
+<script src="translations.js"></script>
 <script>
 /* ============================================================
    DATA SEED — Blueprint's "database."
@@ -506,7 +512,7 @@ const RESOURCES = [
     name:"Emergency cash — One-Shot Deal",
     helps:"A one-time emergency grant from HRA if you can’t cover rent, utilities, or another urgent need because of a sudden hardship.",
     phone:"718-557-1399", phoneLabel:"Call HRA · 718-557-1399",
-    link:"https://access.nyc.gov/programs/emergency-assistance-one-time-grant/", linkLabel:"About the One-Shot Deal",
+    link:"https://access.nyc.gov/programs/one-shot-deal/", linkLabel:"About the One-Shot Deal",
     script:"Hi, I have an emergency and I can’t pay my rent or bills. I’d like to apply for a One-Shot Deal.",
     documents:["Photo ID","Proof of income","Proof of the emergency (the bill or notice)"],
     verified:"Jul 2026"},
@@ -555,6 +561,29 @@ const TOURISM = [
    STATE + RENDER
    ============================================================ */
 let state = { category:null, borough:null };
+let currentLanguage = "en";
+let currentView = "cats";
+const tr = (key, values = {}) => {
+  if(key === "dangerNote") return DANGER_NOTES[currentLanguage];
+  let text = (TRANSLATIONS[currentLanguage]?.ui[key] ?? TRANSLATIONS.en.ui[key]);
+  return text.replace(/\{(\w+)\}/g, (_, name) => {
+    const value = values[name] ?? "";
+    return ["ar", "ur"].includes(currentLanguage) ? "\u2068" + value + "\u2069" : value;
+  });
+};
+function translatedCategory(cat){
+  const words = TRANSLATIONS[currentLanguage]?.categories?.[cat.id];
+  return words ? {...cat, name:words[0], desc:words[1]} : cat;
+}
+function translatedResource(resource, index){
+  const words = TRANSLATIONS[currentLanguage]?.resources?.[index];
+  if(!words) return resource;
+  const [name, helps, phoneLabel, linkLabel, script, extra] = words;
+  const docs = TRANSLATIONS[currentLanguage]?.documents;
+  return {...resource, name, helps, phoneLabel, linkLabel, script,
+    documents:resource.documents?.map(item => docs[item] ?? item),
+    ...(resource.docsNote ? {docsNote:extra, ...(resource.note ? {note:tr("dangerNote")} : {})} : resource.note ? {note:extra} : {})};
+}
 
 const views = {
   cats:document.getElementById("view-cats"),
@@ -571,6 +600,7 @@ function setCatColor(cat){
 }
 
 function show(name){
+  currentView = name;
   Object.values(views).forEach(v=>v.classList.remove("active"));
   views[name].classList.add("active");
   window.scrollTo({top:0, behavior:"smooth"});
@@ -580,8 +610,9 @@ function show(name){
 function renderCrumb(name){
   const c = document.getElementById("crumb");
   if(name==="cats"||name==="emerg"||name==="tourism"){ c.innerHTML=""; return; }
-  const cat = ALL_CATS.find(x=>x.id===state.category);
-  let html = `<span class="step" onclick="goCats()">Start</span>`;
+  const originalCat = ALL_CATS.find(x=>x.id===state.category);
+  const cat = originalCat && translatedCategory(originalCat);
+  let html = `<span class="step" onclick="goCats()">${tr("start")}</span>`;
   if(cat){
     html += `<span class="sep">›</span>`;
     html += (name==="results" && !cat.citywide)
@@ -589,7 +620,7 @@ function renderCrumb(name){
       : `<span class="step" aria-disabled="true">${cat.name}</span>`;
   }
   if(name==="results" && state.borough){
-    html += `<span class="sep">›</span><span class="step" aria-disabled="true">${state.borough}</span>`;
+    html += `<span class="sep">›</span><span class="step" aria-disabled="true">${state.borough === "Anywhere in NYC" ? tr("anywhere") : state.borough}</span>`;
   }
   c.innerHTML = html;
 }
@@ -601,11 +632,12 @@ function renderCats(){
   CATEGORIES.forEach(cat=> grid.appendChild(catButton(cat)));
   const note = document.createElement("div");
   note.className = "divider-note";
-  note.textContent = "Just visiting? ✈️";
+  note.textContent = tr("justVisiting");
   grid.appendChild(note);
   grid.appendChild(catButton(VISITOR_CAT,true));
 }
 function catButton(cat,isVisitor){
+  cat = translatedCategory(cat);
   const b = document.createElement("button");
   b.className = "cat" + (isVisitor?" visitor":"");
   b.style.setProperty("--c", cat.color);
@@ -631,7 +663,7 @@ function chooseCategory(cat){
 /* boroughs */
 function renderBoroughs(cat){
   document.getElementById("boro-sub").textContent =
-    `Where should we point you for ${cat.name.toLowerCase()}? Not sure? Tap “Anywhere in NYC.”`;
+    tr("boroughHint", {category:translatedCategory(cat).name, anywhere:tr("anywhere")});
   const grid = document.getElementById("boro-grid");
   grid.innerHTML = "";
   BOROUGHS.forEach(b=>{
@@ -643,7 +675,7 @@ function renderBoroughs(cat){
   });
   const any = document.createElement("button");
   any.className = "boro wide";
-  any.innerHTML = `<span>Anywhere in NYC / not sure</span><span class="arrow">✦</span>`;
+  any.innerHTML = `<span>${tr("anywhereUnsure")}</span><span class="arrow">✦</span>`;
   any.onclick = ()=>{ state.borough="Anywhere in NYC"; renderResults(); show("results"); };
   grid.appendChild(any);
 }
@@ -651,17 +683,18 @@ function renderBoroughs(cat){
 /* results */
 function renderResults(){
   const cat = CATEGORIES.find(x=>x.id===state.category);
-  document.getElementById("results-title").innerHTML = `${cat.emoji} ${cat.name}`;
+  document.getElementById("results-title").innerHTML = `${cat.emoji} ${translatedCategory(cat).name}`;
   const list = RESOURCES.filter(r=>r.category===state.category &&
     (r.boroughs==="all" || r.boroughs.includes(state.borough)));
   document.getElementById("results-meta").textContent =
-    `${list.length} ${list.length===1?"resource":"resources"} · ${state.borough} · verified Jul 2026`;
+    tr("resultsMeta", {count:list.length, resource:tr(list.length === 1 ? "resource" : "resources"), borough:state.borough === "Anywhere in NYC" ? tr("anywhere") : state.borough, date:tr("verifiedDate")});
   const wrap = document.getElementById("cards");
   wrap.innerHTML = "";
   list.forEach(r=> wrap.appendChild(resourceCard(r)));
 }
 
 function resourceCard(r){
+  r = translatedResource(r, RESOURCES.indexOf(r));
   const card = document.createElement("div");
   card.className = "card";
   let actions = "";
@@ -670,13 +703,13 @@ function resourceCard(r){
 
   let docsHtml = "";
   if(r.documents && r.documents.length){
-    docsHtml = `<div class="docs"><span class="lbl">What they may ask for</span>
+    docsHtml = `<div class="docs"><span class="lbl">${tr("documents")}</span>
       <ul>${r.documents.map(d=>`<li>${d}</li>`).join("")}</ul></div>`;
   } else if(r.docsNote){
-    docsHtml = `<div class="docs"><span class="lbl">What they may ask for</span><p class="none">${r.docsNote}</p></div>`;
+    docsHtml = `<div class="docs"><span class="lbl">${tr("documents")}</span><p class="none">${r.docsNote}</p></div>`;
   }
   const scriptHtml = r.script ? `<div class="script">
-      <span class="lbl">🗣 What to say when you call</span>
+      <span class="lbl">${tr("callScript")}</span>
       <span class="quote">“${r.script}”</span></div>` : "";
   const noteHtml = r.note ? `<div class="card-note">${r.note}</div>` : "";
 
@@ -689,8 +722,8 @@ function resourceCard(r){
     </div>
     ${scriptHtml}${docsHtml}${noteHtml}
     <div class="card-foot">
-      <span class="verified"><span class="dot"></span> Verified ${r.verified||"Jul 2026"}</span>
-      <span>Confirm current details by calling 311</span>
+      <span class="verified"><span class="dot"></span> ${tr("verified")} ${r.verified === "Jul 2026" ? tr("verifiedDate") : r.verified || tr("verifiedDate")}</span>
+      <span>${tr("confirm311")}</span>
     </div>`;
   return card;
 }
@@ -700,7 +733,8 @@ function renderEmergency(){
   setCatColor(null);
   const wrap = document.getElementById("emerg-cards");
   wrap.innerHTML = "";
-  EMERGENCY.forEach(e=>{
+  EMERGENCY.forEach((original,index)=>{
+    const e = {...original, when:TRANSLATIONS[currentLanguage]?.emergency?.[index] ?? original.when};
     const el = document.createElement("div");
     el.className = "emerg-card" + (e.danger?" danger":"");
     el.innerHTML = `<span class="num"><a href="tel:${e.tel}">${e.num}</a></span><span class="when">${e.when}</span>`;
@@ -712,7 +746,9 @@ function renderEmergency(){
 function renderTourism(){
   const wrap = document.getElementById("tourism-cards");
   wrap.innerHTML = "";
-  TOURISM.forEach(t=>{
+  TOURISM.forEach((original,index)=>{
+    const words = TRANSLATIONS[currentLanguage]?.tourism?.[index];
+    const t = words ? {...original, name:words[0], helps:words[1], phoneLabel:words[2], linkLabel:words[3]} : original;
     const card = document.createElement("div");
     card.className = "card";
     let actions = "";
@@ -785,22 +821,64 @@ function renderLang(){
     b.textContent = l.label;
     b.dir = l.dir;
     b.setAttribute("lang", l.code);
-    b.onclick = ()=> setLang(l.code, b);
+    b.dataset.language = l.code;
+    b.setAttribute("aria-pressed", "false");
+    b.onclick = ()=> setLang(l.code);
     bar.appendChild(b);
   });
-  setLang("en");
+  let saved = "en";
+  try { saved = localStorage.getItem("blueprint-language") || "en"; } catch {}
+  setLang(LANGS.some(l=>l.code===saved) ? saved : "en");
 }
-function setLang(code, btn){
+function setLang(code){
   const l = LANGS.find(x=>x.code===code);
+  if(!l || !TRANSLATIONS[code]) return;
+  currentLanguage = code;
+  document.documentElement.lang = code;
+  document.documentElement.dir = l.dir;
+  document.title = tr("title");
+  try { localStorage.setItem("blueprint-language", code); } catch {}
   const p = document.getElementById("disclaimer");
   p.dir = l.dir;
   p.setAttribute("lang", l.code);
-  const linked = l.body.replace("311", '<a href="tel:311">311</a>');
-  p.innerHTML = `<b>${l.lead}</b> ${linked}`;
-  document.querySelectorAll(".lang-chip").forEach(c=>c.classList.remove("active"));
-  if(btn){ btn.classList.add("active"); }
-  else { const first=document.querySelector(".lang-chip"); if(first) first.classList.add("active"); }
+  p.innerHTML = `<b>${l.lead}</b> ${l.body.replace("311", '<a href="tel:311">311</a>')}`;
+  document.querySelectorAll(".lang-chip").forEach(chip=>{
+    const active = chip.dataset.language === code;
+    chip.classList.toggle("active", active);
+    chip.setAttribute("aria-pressed", String(active));
+  });
+  const staticText = [
+    [".tagline", "tagline"], ["#view-cats .q", "question"],
+    ["#view-cats .q-sub", "intro"], ["#view-boro .q", "whichBorough"],
+    ["#view-boro .back", "backCategories"], ["#view-results .back", "differentBorough"],
+    [".emerg-head h2", "emergencyTitle"], [".emerg-head p", "emergencyIntro"],
+    ["#view-emerg .back", "backStart"], [".visitor-banner .stamp", "visitor"],
+    [".visitor-banner span:last-child", "visitorBanner"], ["#view-tourism .q", "tourismTitle"],
+    ["#view-tourism .q-sub", "tourismIntro"], ["#view-tourism .back", "backStart"]
+  ];
+  staticText.forEach(([selector,key]) => document.querySelector(selector).textContent = tr(key));
+  document.querySelector(".brand").setAttribute("aria-label", tr("homeLabel"));
+  document.querySelector(".head-emergency").lastChild.textContent = tr("helpNow");
+  const stamps = document.querySelectorAll(".titleblock .k");
+  ["project","sheet","source"].forEach((key,i)=>stamps[i].textContent=tr(key));
+  const values = document.querySelectorAll(".titleblock .v");
+  values[0].textContent = tr("projectName");
+  values[1].textContent = tr("sheetValue", {date:tr("verifiedDate")});
+  values[2].textContent = tr("sourceValue");
+  // The credit comes after this script, so it is localized once DOM parsing finishes too.
+  const credit = document.querySelector(".site-credit");
+  if(credit) credit.firstChild.textContent = tr("madeBy") + " ";
+  renderCats();
+  const cat = ALL_CATS.find(x=>x.id===state.category);
+  if(currentView === "boro" && cat) renderBoroughs(cat);
+  if(currentView === "results" && cat) renderResults();
+  if(currentView === "emerg") renderEmergency();
+  if(currentView === "tourism") renderTourism();
+  renderCrumb(currentView);
 }
+document.addEventListener("DOMContentLoaded", () => {
+  document.querySelector(".site-credit").firstChild.textContent = tr("madeBy") + " ";
+});
 
 /* init */
 renderCats();
